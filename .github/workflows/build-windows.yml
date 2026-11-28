@@ -1,0 +1,73 @@
+
+name: Build Windows x64
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Wget2 (Windows x64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Prepare Dockerfile
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          source = Path("contrib/Dockerfile.win32.static").read_text()
+
+          old = "RUN git clone https://gitlab.com/gnuwget/wget2.git"
+          new = "COPY . /usr/local/wget2"
+
+          if old not in source:
+              raise SystemExit("Could not find upstream clone instruction")
+
+          source = source.replace(old, new, 1)
+          Path("Dockerfile.windows").write_text(source)
+          PY
+
+      - name: Build Windows executable
+        run: |
+          docker build \
+            --pull \
+            --file Dockerfile.windows \
+            --tag wget2-windows-builder .
+
+      - name: Extract executable
+        shell: bash
+        run: |
+          mkdir -p dist
+
+          container=$(docker create wget2-windows-builder)
+
+          docker cp \
+            "$container:/usr/local/wget2/src/wget2.exe" \
+            dist/wget2.exe
+
+          docker rm "$container"
+
+          file dist/wget2.exe
+
+      - name: Upload Windows x64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wget2-windows-x64
+          path: dist/wget2.exe
+          if-no-files-found: error
+          compression-level: 9
+          retention-days: 30
