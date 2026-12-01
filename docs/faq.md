@@ -19,6 +19,8 @@ Wget2 has been built without TLS support. You should install the gnutls developm
 
 On Debian / Ubuntu you install those files with `apt-get install gnutls-dev`.
 
+On openSUSE you install those files with `zypper install libgnutls-devel`.
+
 The `./configure` run outputs a summary at the end. If GnuTLS has been detected, you'll see
 ```
 SSL/TLS support:    yes
