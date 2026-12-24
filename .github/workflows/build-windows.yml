@@ -68,7 +68,6 @@ jobs:
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-gettext-runtime
             mingw-w64-ucrt-x86_64-gpgme
-            mingw-w64-ucrt-x86_64-gnutls
             mingw-w64-ucrt-x86_64-libiconv
             mingw-w64-ucrt-x86_64-libidn2
             mingw-w64-ucrt-x86_64-libmicrohttpd
@@ -76,6 +75,7 @@ jobs:
             mingw-w64-ucrt-x86_64-libpsl
             mingw-w64-ucrt-x86_64-libunistring
             mingw-w64-ucrt-x86_64-nghttp2
+            mingw-w64-ucrt-x86_64-openssl
             mingw-w64-ucrt-x86_64-pcre2
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-xz
@@ -135,8 +135,7 @@ jobs:
             --enable-static \
             --enable-threads=windows \
             --disable-doc \
-            --with-ssl=gnutls \
-            --with-libdane \
+            --with-ssl=openssl \
             --with-libpsl \
             --with-libhsts \
             --with-libnghttp2 \
@@ -154,7 +153,7 @@ jobs:
             --enable-libproxy
 
           required_features="
-            WITH_GNUTLS WITH_TLS
+            WITH_OPENSSL WITH_LIBCRYPTO WITH_TLS
             WITH_ZLIB WITH_BZIP2 WITH_LZMA WITH_BROTLIDEC WITH_ZSTD WITH_LZIP
             WITH_LIBIDN2 WITH_LIBPSL WITH_LIBHSTS WITH_LIBNGHTTP2
             WITH_LIBPCRE2 WITH_GPGME WITH_MICROHTTPD PLUGIN_SUPPORT HAVE_LIBPROXY
@@ -181,7 +180,7 @@ jobs:
           objdump -f dist/wget2.exe
           ./dist/wget2.exe --version | tee dist/version.txt
 
-          for feature in +digest +https +ssl/gnutls +ipv6 +iri +large-file +nls +psl +hsts +iconv +idn2 +zlib +lzma +brotlidec +zstd +bzip2 +lzip +http2 +gpgme; do
+          for feature in +digest +https +ssl/openssl +ipv6 +iri +large-file +nls +psl +hsts +iconv +idn2 +zlib +lzma +brotlidec +zstd +bzip2 +lzip +http2 +gpgme; do
             grep -q -- "$feature" dist/version.txt || {
               echo "::error::Wget2 --version is missing feature: $feature"
               exit 1
