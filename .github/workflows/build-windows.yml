@@ -20,7 +20,11 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
         with:
-          submodules: recursive
+          submodules: false
+
+      - name: Checkout gnulib submodule
+        shell: bash
+        run: git submodule update --init --depth 1 gnulib
 
       # Cache pacman downloads and compiler objects. A new key is saved each run;
       # restore-keys lets the next run start from the newest previous cache.
