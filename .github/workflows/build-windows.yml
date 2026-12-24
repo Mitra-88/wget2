@@ -67,7 +67,6 @@ jobs:
             mingw-w64-ucrt-x86_64-dlfcn
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-gettext-runtime
-            mingw-w64-ucrt-x86_64-gpgme
             mingw-w64-ucrt-x86_64-libiconv
             mingw-w64-ucrt-x86_64-libidn2
             mingw-w64-ucrt-x86_64-libmicrohttpd
@@ -82,7 +81,7 @@ jobs:
             mingw-w64-ucrt-x86_64-zlib
             mingw-w64-ucrt-x86_64-zstd
 
-      - name: Build latest stable libhsts and lzlib
+      - name: Build latest stable external dependencies
         shell: msys2 {0}
         run: |
           set -e
@@ -110,6 +109,33 @@ jobs:
           cd lzlib-1.16
           ./configure --prefix=/ucrt64 "CC=$CC" "CFLAGS=$CFLAGS" "CPPFLAGS=$CPPFLAGS"
           make
+          make install
+          cd /tmp/wget2-deps
+
+          # MSYS2's gpgme package has no static library; build the latest stable
+          # static GnuPG stack (libgpg-error, libassuan, gpgme).
+          curl -fsSLO https://www.gnupg.org/ftp/gcrypt/libgpg-error/libgpg-error-1.62.tar.gz
+          tar xzf libgpg-error-1.62.tar.gz
+          cd libgpg-error-1.62
+          ./configure --prefix=/ucrt64 --disable-shared --enable-static --disable-doc
+          make -j"$(nproc)"
+          make install
+          cd /tmp/wget2-deps
+
+          curl -fsSLO https://www.gnupg.org/ftp/gcrypt/libassuan/libassuan-2.5.7.tar.bz2
+          tar xjf libassuan-2.5.7.tar.bz2
+          cd libassuan-2.5.7
+          ./configure --prefix=/ucrt64 --disable-shared --enable-static --disable-doc
+          make -j"$(nproc)"
+          make install
+          cd /tmp/wget2-deps
+
+          curl -fsSLO https://www.gnupg.org/ftp/gcrypt/gpgme/gpgme-1.24.4.tar.bz2
+          tar xjf gpgme-1.24.4.tar.bz2
+          cd gpgme-1.24.4
+          ./configure --prefix=/ucrt64 --disable-shared --enable-static --disable-doc \
+            --disable-lang-cpp --disable-lang-qt --disable-lang-python
+          make -j"$(nproc)"
           make install
 
       - name: Configure Wget2 with all features
