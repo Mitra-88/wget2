@@ -133,6 +133,8 @@ jobs:
           curl -fsSLO https://www.gnupg.org/ftp/gcrypt/gpgme/gpgme-1.24.4.tar.bz2
           tar xjf gpgme-1.24.4.tar.bz2
           cd gpgme-1.24.4
+          # GCC 14+ treats legacy C pointer-conversion diagnostics as errors.
+          export CFLAGS="$CFLAGS -Wno-error=incompatible-pointer-types -Wno-error=int-conversion -Wno-error=return-mismatch -Wno-error=implicit-function-declaration"
           ./configure --prefix=/ucrt64 --disable-shared --enable-static --disable-doc \
             --disable-lang-cpp --disable-lang-qt --disable-lang-python
           make -j"$(nproc)"
