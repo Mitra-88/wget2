@@ -1,9 +1,8 @@
-
 name: Build Windows x64
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -13,8 +12,8 @@ permissions:
 
 jobs:
   build:
-    name: Build Wget2 (Windows x64)
-    runs-on: ubuntu-24.04
+    name: Build Wget2 (Windows 11 x64 / UCRT64)
+    runs-on: windows-2025
     timeout-minutes: 120
 
     steps:
@@ -23,45 +22,174 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Prepare Dockerfile
-        shell: bash
+      # Cache pacman downloads and compiler objects. A new key is saved each run;
+      # restore-keys lets the next run start from the newest previous cache.
+      - name: Restore MSYS2 and compiler caches
+        uses: actions/cache@v6
+        with:
+          path: |
+            C:\msys64\var\cache\pacman\pkg
+            ${{ runner.temp }}/ccache
+          key: ${{ runner.os }}-${{ runner.arch }}-msys2-ucrt64-v2-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-msys2-ucrt64-v2-
+
+      - name: Setup MSYS2 (UCRT64 / MinGW-w64)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            autoconf
+            automake
+            autoconf-archive
+            bison
+            ccache
+            curl
+            flex
+            gettext-devel
+            git
+            gperf
+            libtool
+            lzip
+            make
+            patch
+            pkgconf
+            python
+            rsync
+            texinfo
+            mingw-w64-ucrt-x86_64-brotli
+            mingw-w64-ucrt-x86_64-bzip2
+            mingw-w64-ucrt-x86_64-dlfcn
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-gettext-runtime
+            mingw-w64-ucrt-x86_64-gpgme
+            mingw-w64-ucrt-x86_64-gnutls
+            mingw-w64-ucrt-x86_64-libiconv
+            mingw-w64-ucrt-x86_64-libidn2
+            mingw-w64-ucrt-x86_64-libmicrohttpd
+            mingw-w64-ucrt-x86_64-libproxy
+            mingw-w64-ucrt-x86_64-libpsl
+            mingw-w64-ucrt-x86_64-libunistring
+            mingw-w64-ucrt-x86_64-nghttp2
+            mingw-w64-ucrt-x86_64-pcre2
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-xz
+            mingw-w64-ucrt-x86_64-zlib
+            mingw-w64-ucrt-x86_64-zstd
+
+      - name: Build latest stable libhsts and lzlib
+        shell: msys2 {0}
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
+          set -e
+          export CC="ccache gcc"
+          export CXX="ccache g++"
+          export CCACHE_DIR="$(cygpath -u "$RUNNER_TEMP")/ccache"
+          mkdir -p "$CCACHE_DIR" /tmp/wget2-deps
+          export CFLAGS="-O3 -march=x86-64-v3 -mtune=generic -fomit-frame-pointer"
+          export CPPFLAGS="-D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00"
 
-          source = Path("contrib/Dockerfile.win32.static").read_text()
+          cd /tmp/wget2-deps
 
-          old = "RUN git clone https://gitlab.com/gnuwget/wget2.git"
-          new = "COPY . /usr/local/wget2"
+          # libhsts is not packaged in MSYS2; build the latest stable release.
+          git clone --depth 1 --branch libhsts-0.1.0 https://gitlab.com/rockdaboot/libhsts.git
+          cd libhsts
+          autoreconf -fi
+          ./configure --prefix=/ucrt64 --disable-shared --enable-static
+          make -j"$(nproc)"
+          make install
+          cd /tmp/wget2-deps
 
-          if old not in source:
-              raise SystemExit("Could not find upstream clone instruction")
+          # lzlib is not packaged for MinGW in MSYS2; build the latest stable release.
+          curl -fsSLO https://download.savannah.gnu.org/releases/lzip/lzlib/lzlib-1.16.tar.gz
+          tar xzf lzlib-1.16.tar.gz
+          cd lzlib-1.16
+          ./configure --prefix=/ucrt64 "CC=$CC" "CFLAGS=$CFLAGS" "CPPFLAGS=$CPPFLAGS"
+          make
+          make install
 
-          source = source.replace(old, new, 1)
-          Path("Dockerfile.windows").write_text(source)
-          PY
-
-      - name: Build Windows executable
+      - name: Configure Wget2 with all features
+        shell: msys2 {0}
         run: |
-          docker build \
-            --pull \
-            --file Dockerfile.windows \
-            --tag wget2-windows-builder .
+          set -e
 
-      - name: Extract executable
-        shell: bash
+          # Target Windows 11 x64 with x86-64-v3 (AVX2/FMA/BMI2) on GCC 15 UCRT64.
+          # LTO + section GC keep the static release binary optimized without dead code.
+          export CC="ccache gcc"
+          export CXX="ccache g++"
+          export CCACHE_DIR="$(cygpath -u "$RUNNER_TEMP")/ccache"
+          mkdir -p "$CCACHE_DIR"
+          export CFLAGS="-O3 -march=x86-64-v3 -mtune=generic -flto=auto -ffunction-sections -fdata-sections -fno-ident -fomit-frame-pointer"
+          export CPPFLAGS="-D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00"
+          export LDFLAGS="-static -static-libgcc -flto=auto -Wl,--gc-sections -Wl,-Bstatic,--whole-archive -lwinpthread -Wl,--no-whole-archive"
+          export PKG_CONFIG="pkg-config --static"
+
+          ./bootstrap --skip-po
+
+          ./configure \
+            --disable-shared \
+            --enable-static \
+            --enable-threads=windows \
+            --disable-doc \
+            --with-ssl=gnutls \
+            --with-libdane \
+            --with-libpsl \
+            --with-libhsts \
+            --with-libnghttp2 \
+            --with-gpgme \
+            --with-bzip2 \
+            --with-zlib \
+            --with-lzma \
+            --with-brotlidec \
+            --with-zstd \
+            --with-lzip \
+            --with-libidn2 \
+            --with-libpcre2 \
+            --with-libmicrohttpd \
+            --with-plugin-support \
+            --enable-libproxy
+
+          required_features="
+            WITH_GNUTLS WITH_TLS
+            WITH_ZLIB WITH_BZIP2 WITH_LZMA WITH_BROTLIDEC WITH_ZSTD WITH_LZIP
+            WITH_LIBIDN2 WITH_LIBPSL WITH_LIBHSTS WITH_LIBNGHTTP2
+            WITH_LIBPCRE2 WITH_GPGME WITH_MICROHTTPD PLUGIN_SUPPORT HAVE_LIBPROXY
+          "
+          for sym in $required_features; do
+            grep -q "^#define $sym 1" config.h || {
+              echo "::error::Wget2 feature not enabled: $sym"
+              exit 1
+            }
+          done
+
+          make -C lib -j"$(nproc)"
+          make -C libwget -j"$(nproc)"
+          make -C src -j"$(nproc)"
+          ccache -s || true
+
+      - name: Stage and verify executable
+        shell: msys2 {0}
         run: |
+          set -e
           mkdir -p dist
+          cp -f src/wget2.exe dist/wget2.exe
 
-          container=$(docker create wget2-windows-builder)
+          objdump -f dist/wget2.exe
+          ./dist/wget2.exe --version | tee dist/version.txt
 
-          docker cp \
-            "$container:/usr/local/wget2/src/wget2.exe" \
-            dist/wget2.exe
+          for feature in +digest +https +ssl/gnutls +ipv6 +iri +large-file +nls +psl +hsts +iconv +idn2 +zlib +lzma +brotlidec +zstd +bzip2 +lzip +http2 +gpgme; do
+            grep -q -- "$feature" dist/version.txt || {
+              echo "::error::Wget2 --version is missing feature: $feature"
+              exit 1
+            }
+          done
 
-          docker rm "$container"
-
-          file dist/wget2.exe
+          if objdump -p dist/wget2.exe | grep -Eiq 'DLL Name: (lib|msys)'; then
+            echo "::error::Unexpected non-system DLL dependency:"
+            objdump -p dist/wget2.exe | grep -i 'DLL Name:'
+            exit 1
+          fi
+          objdump -p dist/wget2.exe | grep -i 'DLL Name:' || true
 
       - name: Upload Windows x64 artifact
         uses: actions/upload-artifact@v4
