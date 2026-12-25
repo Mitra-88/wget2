@@ -70,7 +70,6 @@ jobs:
             mingw-w64-ucrt-x86_64-libiconv
             mingw-w64-ucrt-x86_64-libidn2
             mingw-w64-ucrt-x86_64-libmicrohttpd
-            mingw-w64-ucrt-x86_64-libproxy
             mingw-w64-ucrt-x86_64-libpsl
             mingw-w64-ucrt-x86_64-libunistring
             mingw-w64-ucrt-x86_64-nghttp2
@@ -177,14 +176,13 @@ jobs:
             --with-libidn2 \
             --with-libpcre2 \
             --with-libmicrohttpd \
-            --with-plugin-support \
-            --enable-libproxy
+            --with-plugin-support
 
           required_features="
             WITH_OPENSSL WITH_LIBCRYPTO WITH_TLS
             WITH_ZLIB WITH_BZIP2 WITH_LZMA WITH_BROTLIDEC WITH_ZSTD WITH_LZIP
             WITH_LIBIDN2 WITH_LIBPSL WITH_LIBHSTS WITH_LIBNGHTTP2
-            WITH_LIBPCRE2 WITH_GPGME WITH_MICROHTTPD PLUGIN_SUPPORT HAVE_LIBPROXY
+            WITH_LIBPCRE2 WITH_GPGME WITH_MICROHTTPD PLUGIN_SUPPORT
           "
           for sym in $required_features; do
             grep -q "^#define $sym 1" config.h || {
