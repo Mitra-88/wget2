@@ -67,11 +67,13 @@ jobs:
             mingw-w64-ucrt-x86_64-dlfcn
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-gettext-runtime
+            mingw-w64-ucrt-x86_64-glib2
             mingw-w64-ucrt-x86_64-libiconv
             mingw-w64-ucrt-x86_64-libidn2
             mingw-w64-ucrt-x86_64-libmicrohttpd
             mingw-w64-ucrt-x86_64-libpsl
             mingw-w64-ucrt-x86_64-libunistring
+            mingw-w64-ucrt-x86_64-meson
             mingw-w64-ucrt-x86_64-nghttp2
             mingw-w64-ucrt-x86_64-openssl
             mingw-w64-ucrt-x86_64-pcre2
@@ -133,17 +135,85 @@ jobs:
           tar xjf gpgme-2.3.1.tar.bz2
           cd gpgme-2.3.1
           # GCC 14+ treats legacy C pointer-conversion diagnostics as errors.
-          export CFLAGS="$CFLAGS -Wno-error=incompatible-pointer-types -Wno-error=int-conversion -Wno-error=return-mismatch -Wno-error=implicit-function-declaration"
-          ./configure --prefix=/ucrt64 --disable-shared --enable-static
+          CFLAGS="$CFLAGS -Wno-error=incompatible-pointer-types -Wno-error=int-conversion -Wno-error=return-mismatch -Wno-error=implicit-function-declaration" \
+            ./configure --prefix=/ucrt64 --disable-shared --enable-static
           make -j"$(nproc)"
           make install
+          cd /tmp/wget2-deps
+
+          # MSYS2's libproxy package has no static backend; build static libproxy
+          # and pxbackend from the latest stable release (0.5.12).
+          git clone --depth 1 --branch 0.5.12 https://github.com/libproxy/libproxy.git
+          cd libproxy
+          python - <<'PY'
+          from pathlib import Path
+
+          path = Path("src/backend/meson.build")
+          text = path.read_text()
+          old = """px_backend = shared_library(
+            'pxbackend-@0@'.format(api_version),
+            px_backend_sources,
+            dependencies: px_backend_deps,
+            c_args: px_backend_c_args,
+            install: true,
+            install_dir: pkglibdir,
+            install_rpath: pkglibdir
+          )"""
+          new = """px_backend = static_library(
+            'pxbackend-@0@'.format(api_version),
+            px_backend_sources,
+            dependencies: px_backend_deps,
+            c_args: px_backend_c_args,
+            install: true,
+            install_dir: get_option('libdir')
+          )"""
+          if old not in text:
+              raise SystemExit("libproxy backend meson block not found")
+          path.write_text(text.replace(old, new, 1))
+          PY
+          cd /tmp/wget2-deps
+          CFLAGS="$CFLAGS -DGLIB_STATIC_COMPILATION -DGOBJECT_STATIC_COMPILATION -DGIO_STATIC_COMPILATION -DGMODULE_STATIC_COMPILATION" \
+            meson setup libproxy-build libproxy \
+            --prefix=/ucrt64 \
+            --default-library=static \
+            --buildtype=release \
+            -Dconfig-env=true \
+            -Dconfig-sysconfig=true \
+            -Dconfig-windows=true \
+            -Dconfig-gnome=false \
+            -Dconfig-kde=false \
+            -Dconfig-osx=false \
+            -Dconfig-xdp=false \
+            -Dcurl=false \
+            -Dpacrunner-duktape=false \
+            -Dvapi=false \
+            -Dintrospection=false \
+            -Ddocs=false \
+            -Dtests=false \
+            -Drelease=true
+          ninja -C libproxy-build
+          ninja -C libproxy-build install
+          cat > /ucrt64/lib/pkgconfig/libproxy-1.0.pc <<'EOF'
+          prefix=/ucrt64
+          exec_prefix=${prefix}
+          libdir=${exec_prefix}/lib
+          includedir=${prefix}/include
+
+          Name: libproxy
+          Description: proxy configuration library
+          Version: 0.5.12
+          Libs: -L${libdir} -lproxy -lpxbackend-1.0
+          Libs.private: -lws2_32
+          Requires.private: glib-2.0 gobject-2.0 gio-2.0
+          Cflags: -I${includedir}/libproxy -DGLIB_STATIC_COMPILATION -DGOBJECT_STATIC_COMPILATION -DGIO_STATIC_COMPILATION -DGMODULE_STATIC_COMPILATION
+          EOF
 
       - name: Configure Wget2 with all features
         shell: msys2 {0}
         run: |
           set -e
 
-          # Target Windows 11 x64 with x86-64-v3 (AVX2/FMA/BMI2) on GCC 15 UCRT64.
+          # Target Windows 11 x64 with x86-64-v3 (AVX2/FMA/BMI2) on GCC 16 UCRT64.
           # LTO + section GC keep the static release binary optimized without dead code.
           export CC="ccache gcc"
           export CXX="ccache g++"
@@ -175,13 +245,14 @@ jobs:
             --with-libidn2 \
             --with-libpcre2 \
             --with-libmicrohttpd \
-            --with-plugin-support
+            --with-plugin-support \
+            --enable-libproxy
 
           required_features="
             WITH_OPENSSL WITH_LIBCRYPTO WITH_TLS
             WITH_ZLIB WITH_BZIP2 WITH_LZMA WITH_BROTLIDEC WITH_ZSTD WITH_LZIP
             WITH_LIBIDN2 WITH_LIBPSL WITH_LIBHSTS WITH_LIBNGHTTP2
-            WITH_LIBPCRE2 WITH_GPGME WITH_MICROHTTPD PLUGIN_SUPPORT
+            WITH_LIBPCRE2 WITH_GPGME WITH_MICROHTTPD PLUGIN_SUPPORT HAVE_LIBPROXY
           "
           for sym in $required_features; do
             grep -q "^#define $sym 1" config.h || {
