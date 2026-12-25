@@ -226,6 +226,30 @@ jobs:
           Cflags: -I\${includedir}/libproxy -DGLIB_STATIC_COMPILATION -DGOBJECT_STATIC_COMPILATION -DGIO_STATIC_COMPILATION -DGMODULE_STATIC_COMPILATION
           EOF
 
+      - name: Enable Windows certificate store for OpenSSL
+        shell: msys2 {0}
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+
+          path = Path("libwget/ssl_openssl.c")
+          text = path.read_text()
+          old = "\t\tif (SSL_CTX_set_default_verify_paths(ctx)) {\n\t\t\tretval = 0;\n\t\t\tgoto end;\n\t\t}"
+          new = (
+              "#ifdef _WIN32\n"
+              "\t\tif (OPENSSL_VERSION_NUMBER >= 0x30200000L\n"
+              "\t\t\t&& X509_STORE_load_store(SSL_CTX_get_cert_store(ctx), \"org.openssl.winstore://\") > 0) {\n"
+              "\t\t\tretval = 1;\n"
+              "\t\t\tgoto end;\n"
+              "\t\t}\n"
+              "#endif\n"
+              + old
+          )
+          if old not in text:
+              raise SystemExit("OpenSSL system trust block not found")
+          path.write_text(text.replace(old, new, 1))
+          PY
+
       - name: Configure Wget2 with all features
         shell: msys2 {0}
         run: |
@@ -315,6 +339,9 @@ jobs:
             exit 1
           fi
           objdump -p dist/wget2.exe | grep -i 'DLL Name:' || true
+
+          # Verify certificate verification works via the Windows certificate store.
+          ./dist/wget2.exe --no-config --spider -q https://example.com/
 
       - name: Upload Windows x64 artifact
         uses: actions/upload-artifact@v7
