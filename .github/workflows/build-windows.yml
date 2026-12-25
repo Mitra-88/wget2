@@ -18,7 +18,7 @@ jobs:
 
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: false
 
@@ -129,13 +129,12 @@ jobs:
           make install
           cd /tmp/wget2-deps
 
-          curl -fsSLO https://www.gnupg.org/ftp/gcrypt/gpgme/gpgme-1.24.4.tar.bz2
-          tar xjf gpgme-1.24.4.tar.bz2
-          cd gpgme-1.24.4
+          curl -fsSLO https://www.gnupg.org/ftp/gcrypt/gpgme/gpgme-2.3.1.tar.bz2
+          tar xjf gpgme-2.3.1.tar.bz2
+          cd gpgme-2.3.1
           # GCC 14+ treats legacy C pointer-conversion diagnostics as errors.
           export CFLAGS="$CFLAGS -Wno-error=incompatible-pointer-types -Wno-error=int-conversion -Wno-error=return-mismatch -Wno-error=implicit-function-declaration"
-          ./configure --prefix=/ucrt64 --disable-shared --enable-static --disable-doc \
-            --disable-lang-cpp --disable-lang-qt --disable-lang-python
+          ./configure --prefix=/ucrt64 --disable-shared --enable-static
           make -j"$(nproc)"
           make install
 
@@ -221,7 +220,7 @@ jobs:
           objdump -p dist/wget2.exe | grep -i 'DLL Name:' || true
 
       - name: Upload Windows x64 artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: wget2-windows-x64
           path: dist/wget2.exe
